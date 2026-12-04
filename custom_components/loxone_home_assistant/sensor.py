@@ -12,8 +12,10 @@ from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+
 try:
     from homeassistant.helpers import entity_registry as er
 except ImportError:  # pragma: no cover - fallback for lightweight test stubs
@@ -24,6 +26,7 @@ except ImportError:  # pragma: no cover - fallback for test stubs
     MAX_LENGTH_STATE_STATE = 255
 
 from .const import (
+    AC_CONTROL_TYPES,
     ACCESS_DENIED_STATE_CANDIDATES,
     ACCESS_GRANTED_STATE_CANDIDATES,
     ACCESS_TYPE_HINTS,
@@ -237,6 +240,30 @@ CLIMATE_METADATA_STATE_HINTS = (
     "info",
 )
 CLIMATE_TEMPERATURE_STATE_HINTS = ("temp", "temperature")
+_AC_CONFIG_STATE_NAMES = {
+    "airflows",
+    "fanspeeds",
+    "modelist",
+    "modes",
+    "operatingmodelist",
+    "operatingmodes",
+    "settings",
+}
+_AC_DIAGNOSTIC_STATE_NAMES = _AC_CONFIG_STATE_NAMES | {
+    "defaultfan",
+    "fan",
+    "maxtemp",
+    "mintemp",
+    "mode",
+    "operatingmode",
+    "override",
+    "pausereason",
+    "pausetime",
+    "pauseuntil",
+    "silentmode",
+    "status",
+    "ventmode",
+}
 METER_ACTUAL_STATE_KEYS = {
     normalize_state_name(value) for value in METER_ACTUAL_STATE_CANDIDATES
 }
@@ -2005,6 +2032,12 @@ class LoxoneClimateStateSensor(LoxoneSingleStateSensor):
         suffix: str,
     ) -> None:
         super().__init__(bridge, control, state_name, suffix)
+        if control.type in AC_CONTROL_TYPES:
+            state_key = normalize_state_name(state_name)
+            if state_key in _AC_DIAGNOSTIC_STATE_NAMES:
+                self._attr_entity_category = EntityCategory.DIAGNOSTIC
+            if state_key in _AC_CONFIG_STATE_NAMES:
+                self._attr_entity_registry_visible_default = False
 
     @property
     def native_value(self) -> Any:

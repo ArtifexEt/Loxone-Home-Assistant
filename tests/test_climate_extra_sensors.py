@@ -399,6 +399,13 @@ class ClimateExtraSensorTests(unittest.IsolatedAsyncioTestCase):
                 "status": "state-status",
                 "mode": "state-mode",
                 "fan": "state-fan",
+                "maxTemp": "state-max-temp",
+                "pauseTime": "state-pause-time",
+                "operatingmodes": "state-modes",
+                "fanspeeds": "state-fan-speeds",
+                "airflows": "state-air-flows",
+                "settings": "state-settings",
+                "humidity": "state-humidity",
             },
         )
         bridge = _FakeBridge(
@@ -409,6 +416,10 @@ class ClimateExtraSensorTests(unittest.IsolatedAsyncioTestCase):
                 "state-status": 1,
                 "state-mode": 2,
                 "state-fan": 3,
+                "state-max-temp": 29,
+                "state-pause-time": 7200,
+                "state-modes": '[{"id":2,"name":"Ogrzewanie"}]',
+                "state-humidity": 45,
             },
         )
         entry = types.SimpleNamespace(entry_id="entry-1", runtime_data=bridge, options={})
@@ -422,7 +433,9 @@ class ClimateExtraSensorTests(unittest.IsolatedAsyncioTestCase):
         )
 
         by_state = {entity._state_name: entity for entity in entities}
-        self.assertEqual(set(by_state), {"status", "mode", "fan"})
+        diagnostics = {"status", "mode", "fan", "maxTemp", "pauseTime"}
+        config_lists = {"operatingmodes", "fanspeeds", "airflows", "settings"}
+        self.assertEqual(set(by_state), diagnostics | config_lists | {"humidity"})
         self.assertEqual(by_state["status"].native_value, 1.0)
         self.assertEqual(by_state["mode"].native_value, 2.0)
         self.assertEqual(by_state["fan"].native_value, 3.0)
@@ -432,6 +445,22 @@ class ClimateExtraSensorTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(by_state["status"].state_class)
         self.assertIsNone(by_state["mode"].state_class)
         self.assertIsNone(by_state["fan"].state_class)
+        for state_name in diagnostics | config_lists:
+            self.assertEqual(
+                by_state[state_name]._attr_entity_category,
+                sensor_module.EntityCategory.DIAGNOSTIC,
+            )
+            self.assertTrue(getattr(by_state[state_name], "_attr_entity_registry_enabled_default", True))
+            self.assertEqual(
+                getattr(by_state[state_name], "_attr_entity_registry_visible_default", True),
+                state_name in diagnostics,
+            )
+        self.assertEqual(
+            by_state["operatingmodes"]._attr_unique_id,
+            f"{bridge.serial}:ac-action:operatingmodes",
+        )
+        self.assertIsNone(getattr(by_state["humidity"], "_attr_entity_category", None))
+        self.assertTrue(getattr(by_state["humidity"], "_attr_entity_registry_visible_default", True))
 
     async def test_climate_metadata_states_do_not_report_degree_units_or_statistics(self) -> None:
         climate_control = LoxoneControl(

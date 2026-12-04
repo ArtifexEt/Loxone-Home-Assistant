@@ -94,6 +94,8 @@ BUTTON_CONTROL_TYPES = {
     "push button",
 }
 COVER_CONTROL_TYPES = {"Jalousie", "Window", "Gate", "UpDownLeftRight"}
+# Some Miniserver structure files use the AcControl spelling.
+AC_CONTROL_TYPES = {"ACControl", "AcControl"}
 CLIMATE_CONTROL_TYPES = {
     "IRoomController",
     "IRoomControllerV2",
@@ -101,9 +103,7 @@ CLIMATE_CONTROL_TYPES = {
     "RoomControllerV2",
     "PoolController",
     "Sauna",
-    "ACControl",
-    # Compatibility with exports seen in older/community samples.
-    "AcControl",
+    *AC_CONTROL_TYPES,
 }
 SENSOR_CONTROL_TYPES = {
     "AlarmClock",

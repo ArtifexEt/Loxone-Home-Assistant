@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import (
+    AC_CONTROL_TYPES,
     CLIMATE_AIR_QUALITY_STATE_CANDIDATES,
     CLIMATE_CO2_STATE_CANDIDATES,
     CLIMATE_CONTROL_TYPES,
@@ -62,7 +63,6 @@ _ROOM_CONTROLLER_MODES = {
     "IRoomControllerV2": _ROOM_CONTROLLER_V2_MODES,
     "RoomControllerV2": _ROOM_CONTROLLER_V2_MODES,
 }
-_AC_CONTROL_TYPES = {"ACControl", "AcControl"}
 _IRC_V1_TYPES = {"IRoomController", "RoomController"}
 _IRC_V2_TYPES = {"IRoomControllerV2", "RoomControllerV2"}
 _IRC_V1_HVAC_MODES = {"0": HVACMode.AUTO, "3": HVACMode.HEAT, "4": HVACMode.COOL}
@@ -171,7 +171,7 @@ def _extract_operating_modes(raw: Any, *, first_mode_id: int) -> dict[str, str]:
         if entry is None or entry == "":
             continue
         if isinstance(entry, Mapping):
-            if entry.get("enabled") is False:
+            if entry.get("enabled") is False or entry.get("used") is False:
                 continue
             mode_id = _coerce_mode_id(
                 entry.get("id", entry.get("modeId", entry.get("mode")))
@@ -220,7 +220,7 @@ async def async_setup_entry(
 
 
 class LoxoneClimateEntity(LoxoneEntity, ClimateEntity):
-    """Representation of a Loxone room controller."""
+    """Representation of a Loxone climate control."""
 
     _enable_turn_on_off_backwards_compatibility = False
 
@@ -251,7 +251,7 @@ class LoxoneClimateEntity(LoxoneEntity, ClimateEntity):
             control, OPERATING_MODE_LIST_STATE_CANDIDATES
         )
         # ACControl.mode is 1-based for its array of configured mode labels.
-        self._first_mode_id = 1 if control.type in _AC_CONTROL_TYPES else 0
+        self._first_mode_id = 1 if control.type in AC_CONTROL_TYPES else 0
         self._known_operating_modes = self._build_known_operating_modes()
         self._linked_ac_controls = self._resolve_linked_ac_controls()
 
@@ -267,7 +267,7 @@ class LoxoneClimateEntity(LoxoneEntity, ClimateEntity):
             if isinstance(reference, str)
         )
         if len(controls) != len(references) or not all(
-            control is not None and control.type in _AC_CONTROL_TYPES for control in controls
+            control is not None and control.type in AC_CONTROL_TYPES for control in controls
         ):
             return ()
         return controls
@@ -284,7 +284,7 @@ class LoxoneClimateEntity(LoxoneEntity, ClimateEntity):
 
     @property
     def hvac_modes(self) -> list[HVACMode]:
-        if self.control.type in _AC_CONTROL_TYPES:
+        if self.control.type in AC_CONTROL_TYPES:
             return [HVACMode.OFF, *self._ac_native_modes()]
         if self.control.type == "Sauna":
             return [HVACMode.OFF, HVACMode.HEAT]
@@ -292,12 +292,13 @@ class LoxoneClimateEntity(LoxoneEntity, ClimateEntity):
 
     @property
     def hvac_mode(self) -> HVACMode | None:
-        if self.control.type in _AC_CONTROL_TYPES:
-            power = coerce_bool(self.state_value("status"))
-            if power is False:
-                return HVACMode.OFF
-            if power is None and self.control.state_uuid("status") is not None:
-                return None
+        if self.control.type in AC_CONTROL_TYPES:
+            if not self._ac_is_paused():
+                power = coerce_bool(self.state_value("status"))
+                if power is False:
+                    return HVACMode.OFF
+                if power is None and self.control.state_uuid("status") is not None:
+                    return None
             return _AC_HVAC_MODES.get(self._read_mode_id())
         if self.control.type == "Sauna":
             active = coerce_bool(self.state_value("active"))
@@ -314,6 +315,8 @@ class LoxoneClimateEntity(LoxoneEntity, ClimateEntity):
 
     @property
     def hvac_action(self) -> HVACAction | None:
+        if self.control.type in AC_CONTROL_TYPES and self._ac_is_paused():
+            return HVACAction.IDLE
         if self.hvac_mode == HVACMode.OFF or (
             self.control.type in _IRC_V1_TYPES and coerce_bool(self.state_value("stop")) is True
         ):
@@ -357,6 +360,11 @@ class LoxoneClimateEntity(LoxoneEntity, ClimateEntity):
         return {
             mode: code for code, mode in _AC_HVAC_MODES.items() if code in configured_ids
         }
+
+    def _ac_is_paused(self) -> bool:
+        # A nonzero pause reason means the unit is still set to run.
+        pause_reason = self._state_float("pauseReason")
+        return pause_reason is not None and pause_reason > 0
 
     def _state_float(self, state_name: str | None) -> float | None:
         if state_name is None:
@@ -459,7 +467,7 @@ class LoxoneClimateEntity(LoxoneEntity, ClimateEntity):
     def _default_temperature_limits(self) -> tuple[float, float]:
         if self.control.type == "Sauna":
             limits = (30.0, 120.0)
-        elif self.control.type in _AC_CONTROL_TYPES:
+        elif self.control.type in AC_CONTROL_TYPES:
             limits = (1.0, 40.0)
         else:
             limits = (5.0, 35.0)
@@ -474,7 +482,7 @@ class LoxoneClimateEntity(LoxoneEntity, ClimateEntity):
         target_temperature = native_target_temperature
 
     def _ac_options(self, state_name: str, details_key: str) -> dict[str, str]:
-        if self.control.type in _AC_CONTROL_TYPES:
+        if self.control.type in AC_CONTROL_TYPES:
             controls = (self.control,)
         else:
             controls = self._linked_ac_controls
@@ -520,7 +528,7 @@ class LoxoneClimateEntity(LoxoneEntity, ClimateEntity):
             active = coerce_bool(self.state_value("fan"))
             return {True: "on", False: "off"}.get(active)
         raw = self.state_value("fan")
-        if self.control.type in _AC_CONTROL_TYPES and self.hvac_mode == HVACMode.OFF:
+        if self.control.type in AC_CONTROL_TYPES and self.hvac_mode == HVACMode.OFF:
             default_fan = self.state_value("defaultFan")
             raw = default_fan if default_fan is not None else raw
         return _mode_label(self._fan_options(), raw)
@@ -597,7 +605,7 @@ class LoxoneClimateEntity(LoxoneEntity, ClimateEntity):
         if control_type == "Sauna":
             await self._send_command("off" if hvac_mode == HVACMode.OFF else "on")
             return
-        if control_type in _AC_CONTROL_TYPES:
+        if control_type in AC_CONTROL_TYPES:
             if hvac_mode == HVACMode.OFF:
                 await self._send_command("off")
                 return
@@ -617,7 +625,7 @@ class LoxoneClimateEntity(LoxoneEntity, ClimateEntity):
         await self._send_command(command)
 
     async def async_turn_on(self) -> None:
-        if self.control.type in _AC_CONTROL_TYPES or self.control.type == "Sauna":
+        if self.control.type in AC_CONTROL_TYPES or self.control.type == "Sauna":
             await self._send_command("on")
         elif HVACMode.AUTO in self.hvac_modes:
             await self.async_set_hvac_mode(HVACMode.AUTO)
@@ -680,7 +688,7 @@ class LoxoneClimateEntity(LoxoneEntity, ClimateEntity):
     def _current_mode_ids_by_option(self) -> dict[str, str]:
         if self._operating_mode_state_name is None:
             return {}
-        if self.control.type not in _AC_CONTROL_TYPES:
+        if self.control.type not in AC_CONTROL_TYPES:
             return _mode_ids_by_option(self._known_operating_modes)
         dynamic_modes = _extract_operating_modes(
             self._state_value(self._operating_mode_list_state_name),
