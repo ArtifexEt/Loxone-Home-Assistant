@@ -306,6 +306,68 @@ class ClimateCommandMappingTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(bridge.commands, [("ac-action", "setTarget/22.5")])
 
+    async def test_ac_control_setup_preserves_native_mode_during_pause(self) -> None:
+        control = LoxoneControl(
+            uuid="ac-uuid",
+            uuid_action="ac-action",
+            name="Gabinet AC",
+            type="AcControl",
+            states={
+                "status": "power",
+                "mode": "mode",
+                "operatingModes": "mode-names",
+                "temperature": "actual",
+                "targetTemperature": "target",
+                "minTemp": "min",
+                "maxTemp": "max",
+                "pauseReason": "pause-reason",
+            },
+        )
+        values = {
+            "power": 0,
+            "mode": 3,
+            "mode-names": """[
+                {"id": 1, "name": "Auto"},
+                {"id": 2, "name": "Ogrzewanie", "used": false},
+                {"id": 3, "name": "Chłodzenie"},
+                {"id": 4, "name": "Osuszanie"},
+                {"id": 5, "name": "Wentylacja"}
+            ]""",
+            "actual": 24.5,
+            "target": 22.0,
+            "min": 16.0,
+            "max": 30.0,
+            "pause-reason": 2,
+        }
+        bridge = _FakeBridge(values, controls=[control])
+        entities = []
+
+        await climate_module.async_setup_entry(
+            object(),
+            _FakeConfigEntry(bridge),
+            entities.extend,
+        )
+
+        self.assertEqual(len(entities), 1)
+        entity = entities[0]
+        self.assertIsInstance(entity, LoxoneClimateEntity)
+        self.assertEqual(entity.hvac_modes, ["off", "auto", "cool", "dry", "fan_only"])
+        self.assertEqual(entity.native_current_temperature, 24.5)
+        self.assertEqual(entity.native_target_temperature, 22.0)
+        self.assertEqual((entity.min_temp, entity.max_temp), (16.0, 30.0))
+        self.assertEqual((entity.hvac_mode, entity.hvac_action), ("cool", "idle"))
+
+        await entity.async_set_hvac_mode("dry")
+
+        self.assertEqual(bridge.commands, [("ac-action", "setMode/4")])
+        bridge.commands.clear()
+        values["pause-reason"] = 0
+        self.assertEqual((entity.hvac_mode, entity.hvac_action), ("off", "off"))
+
+        await entity.async_set_hvac_mode("cool")
+
+        self.assertEqual(bridge.commands, [("ac-action", "setMode/3"), ("ac-action", "on")])
+
     async def test_room_controller_v2_uses_its_own_mode_ids(self) -> None:
         control = LoxoneControl(
             uuid="climate-uuid",

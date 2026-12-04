@@ -13,6 +13,11 @@ COMPONENTS_ROOT = ROOT / "custom_components"
 INTEGRATION_ROOT = COMPONENTS_ROOT / "loxone_home_assistant"
 
 
+class _EntityCategory(StrEnum):
+    CONFIG = "config"
+    DIAGNOSTIC = "diagnostic"
+
+
 def install_media_player_stubs() -> None:
     """Provide the media player API used by isolated platform tests."""
     media_player = sys.modules["homeassistant.components.media_player"]
@@ -87,6 +92,9 @@ def load_integration_module(module_name: str):
     """Load one module from the integration without importing its HA entrypoint."""
     _ensure_package("custom_components", COMPONENTS_ROOT)
     _ensure_package("custom_components.loxone_home_assistant", INTEGRATION_ROOT)
+    const = sys.modules.get("homeassistant.const")
+    if const is not None and not hasattr(const, "EntityCategory"):
+        const.EntityCategory = _EntityCategory
 
     relative_name = module_name.rsplit(".", 1)[-1]
     module_path = INTEGRATION_ROOT / f"{relative_name}.py"
