@@ -65,6 +65,7 @@ A locally paired Intercom Gen 2 can expose a **Live** camera with two-way audio 
 
 - **Live video and talk.** Use Home Assistant **2026.11 or later** with a locally paired Intercom Gen 2 and an HTTPS Miniserver connection. Enable **Two-way audio** in Home Assistant Labs and open Home Assistant over HTTPS to use the microphone in a browser. [Home Assistant camera guide](https://www.home-assistant.io/integrations/camera/#talking-through-a-camera)
 - **Doorbell photos.** Choose **Visit** on the Intercom device to open its history gallery. Use **History photo** to select a snapshot for the **Photo preview** camera. [Intercom media and permissions](docs/reference.md#intercom-media)
+- **Motion clips.** Choose **Intercom motion recording** during setup or in the integration options. The module adds a **Motion** sensor and saves silent video clips to Home Assistant's local media. [Settings and retention](docs/reference.md#motion-recording)
 - **Dashboard.** Replace the example entity IDs with your own and register the gallery module to use the history view. [Example dashboard](examples/intercom-dashboard.yaml) · [Gallery setup](docs/reference.md#photo-history-and-dashboard)
 
 ## Send a spoken announcement

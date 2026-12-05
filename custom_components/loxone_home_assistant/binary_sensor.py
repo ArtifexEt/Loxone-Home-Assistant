@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from math import isfinite
+from typing import TYPE_CHECKING
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
 
@@ -40,6 +41,9 @@ from .intercom import (
 )
 from .models import LoxoneControl
 from .runtime import entry_bridge
+
+if TYPE_CHECKING:
+    from .intercom_motion import IntercomMotionMonitor
 
 POWER_SUPPLY_CHARGING_STATE_CANDIDATES = (
     "isCharging",
@@ -425,9 +429,12 @@ async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     bridge = entry_bridge(entry)
+    motion_monitors = getattr(bridge, "intercom_motion", {})
     entities: list[BinarySensorEntity] = []
     for control in bridge.controls:
         entities.extend(_build_control_binary_entities(bridge, control))
+        if (monitor := motion_monitors.get(control.uuid_action)) is not None:
+            entities.append(LoxoneIntercomMotionBinaryEntity(bridge, control, monitor))
 
     async_add_entities(entities)
 
@@ -599,6 +606,28 @@ class LoxoneIntercomStateBinaryEntity(LoxoneSingleStateBinaryEntity):
         attrs["intercom_role"] = self._role.casefold()
         attrs["intercom_state"] = self._state_name
         return attrs
+
+
+class LoxoneIntercomMotionBinaryEntity(LoxoneEntity, BinarySensorEntity):
+    """Report motion detected in the doorbell video stream."""
+
+    _attr_device_class = _binary_device_class("MOTION")
+
+    def __init__(self, bridge, control: LoxoneControl, monitor: IntercomMotionMonitor) -> None:
+        super().__init__(bridge, control, "Video Motion")
+        self._set_intercom_entity_name("binary_sensor", "intercom_motion")
+        self._monitor = monitor
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(self._monitor.async_subscribe(self.async_write_ha_state))
+
+    @property
+    def available(self) -> bool:
+        return self._monitor.available
+
+    @property
+    def is_on(self) -> bool:
+        return self._monitor.is_on
 
 
 class LoxoneAccessBinaryEntity(LoxoneSingleStateBinaryEntity):

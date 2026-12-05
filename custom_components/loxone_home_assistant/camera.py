@@ -73,24 +73,25 @@ async def async_setup_entry(
     bridge = entry_bridge(entry)
     entities = []
     loader = None
-    if (
-        CameraEntityCapabilities is not None
-        and getattr(bridge, "use_tls", True)
-        and not getattr(bridge, "_remote_serial", None)
-    ):
+    motion_monitors = getattr(bridge, "intercom_motion", {})
+    if intercom_webrtc_available(bridge):
         from .intercom_webrtc_camera import (
             IntercomRtcLoader,
             IntercomSnapshots,
             LoxoneIntercomWebRTCCamera,
         )
 
-        loader = IntercomRtcLoader(hass)
+        loader = next((monitor.loader for monitor in motion_monitors.values()), None)
+        if loader is None:
+            loader = IntercomRtcLoader(hass)
 
     for control in bridge.controls:
         snapshots = None
-        device_uuid = _local_intercom_device_uuid(control)
+        device_uuid = local_intercom_device_uuid(control)
         if loader is not None and device_uuid is not None:
-            snapshots = IntercomSnapshots(loader, bridge, device_uuid)
+            snapshots = motion_monitors.get(control.uuid_action)
+            if snapshots is None:
+                snapshots = IntercomSnapshots(loader, bridge, device_uuid)
             entities.append(LoxoneIntercomWebRTCCamera(bridge, control, snapshots))
         if snapshots is None and not (
             is_gen2_archive_control(bridge, control) or _is_intercom_camera_control(control)
@@ -104,7 +105,17 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-def _local_intercom_device_uuid(control: LoxoneControl) -> str | None:
+def intercom_webrtc_available(bridge) -> bool:
+    """Return whether this entry can use local WebRTC for Intercom video."""
+    return (
+        CameraEntityCapabilities is not None
+        and getattr(bridge, "use_tls", True)
+        and not getattr(bridge, "_remote_serial", None)
+    )
+
+
+def local_intercom_device_uuid(control: LoxoneControl) -> str | None:
+    """Return the device UUID used to reach a locally paired Intercom Gen 2."""
     if normalize_state_name(control.type) != "intercomv2" or control.details.get("trustMember"):
         return None
     device_uuid = control.details.get("deviceUuid")

@@ -102,6 +102,19 @@ def _install_homeassistant_stubs() -> None:
     core.HomeAssistant = object
     sys.modules["homeassistant.core"] = core
 
+    selector = types.ModuleType("homeassistant.helpers.selector")
+
+    class Selector:
+        def __init__(self, config):
+            self.config = config
+
+    selector.NumberSelector = Selector
+    selector.NumberSelectorConfig = dict
+    selector.NumberSelectorMode = types.SimpleNamespace(BOX="box")
+    selector.SelectSelector = Selector
+    selector.SelectSelectorConfig = dict
+    sys.modules["homeassistant.helpers.selector"] = selector
+
 
 def _install_voluptuous_stub() -> None:
     voluptuous = types.ModuleType("voluptuous")
@@ -309,9 +322,36 @@ class ConnectionConfigFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(bridge_factory.call_args.args[1]["use_tls"])
         bridge.async_initialize.assert_awaited_once_with(probe_legacy=True)
         self.assertEqual(form["step_id"], "finish")
+        self.assertNotIn("intercom_motion_recording", _schema_keys(form["data_schema"]))
+        self.assertEqual(entry["options"], {})
         self.assertFalse(entry["data"]["use_tls"])
         self.assertEqual(entry["data"]["host"], host)
         self.assertEqual(entry["data"]["port"], 7778)
+
+    async def test_supported_intercom_offers_motion_recording_during_setup(self) -> None:
+        key = "intercom_motion_recording"
+        camera = types.SimpleNamespace(
+            intercom_webrtc_available=lambda bridge: bridge.use_tls,
+            local_intercom_device_uuid=lambda control: control.device_uuid,
+        )
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled):
+                flow = config_flow.LoxoneCommunityConfigFlow()
+                flow.hass = types.SimpleNamespace(
+                    async_add_import_executor_job=AsyncMock(return_value=camera),
+                    config=types.SimpleNamespace(media_dirs={"local": "/media"}),
+                )
+                bridge = _connected_bridge(use_tls=True)
+                bridge.controls = [types.SimpleNamespace(device_uuid="intercom-device")]
+                with patch.object(config_flow, "LoxoneBridge", return_value=bridge):
+                    form = await flow.async_step_manual(
+                        {"host": "miniserver.local", "port": 443, "username": "loxone", "password": "test"}
+                    )
+                    result = await flow.async_step_finish({key: True} if enabled else {})
+
+                self.assertIs(_schema_defaults(form["data_schema"])[key], False)
+                self.assertEqual(result["options"], {key: enabled})
+                self.assertNotIn(key, result["data"])
 
     async def test_automatic_setup_connects_to_discovered_gen1(self) -> None:
         flow = config_flow.LoxoneCommunityConfigFlow()
@@ -408,6 +448,58 @@ class ConnectionConfigFlowTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(result["data"]["intercom_language"], "de")
         self.assertEqual(factory.call_args.args[1]["host"], "miniserver.local")
+
+    async def test_intercom_motion_recording_can_be_enabled_and_disabled(self) -> None:
+        key = "intercom_motion_recording"
+        entry = types.SimpleNamespace(title="Miniserver", data={}, options={})
+        flow = config_flow.LoxoneCommunityOptionsFlow()
+        flow.config_entry = entry
+        flow.hass = object()
+
+        form = await flow.async_step_init()
+        self.assertIs(_schema_defaults(form["data_schema"])[key], False)
+
+        with patch.object(config_flow, "LoxoneBridge", return_value=_connected_bridge(use_tls=True)):
+            enabled = await flow.async_step_init({key: True})
+            self.assertIs(enabled["data"][key], True)
+            entry.options = enabled["data"]
+
+            form = await flow.async_step_init()
+            self.assertIs(_schema_defaults(form["data_schema"])[key], True)
+
+            disabled = await flow.async_step_init({key: False})
+            self.assertIs(disabled["data"][key], False)
+
+    async def test_motion_recording_options_keep_tuning_and_use_bounded_selectors(self) -> None:
+        saved = {
+            "intercom_motion_recording": True,
+            "intercom_motion_sensitivity": "high",
+            "intercom_motion_hold": 9.0,
+            "intercom_motion_clip_duration": 45.0,
+        }
+        flow = config_flow.LoxoneCommunityOptionsFlow()
+        flow.config_entry = types.SimpleNamespace(title="Miniserver", data={}, options=saved)
+        flow.hass = object()
+
+        form = await flow.async_step_init()
+        schema = form["data_schema"]
+        defaults = _schema_defaults(schema)
+        self.assertEqual({key: defaults[key] for key in saved}, saved)
+
+        selectors = {field.schema: validator for field, validator in schema.schema.items()}
+        sensitivity = selectors["intercom_motion_sensitivity"].config
+        self.assertEqual(sensitivity["options"], ["low", "normal", "high"])
+        self.assertEqual(sensitivity["translation_key"], "intercom_motion_sensitivity")
+        for key, minimum, maximum in (
+            ("intercom_motion_hold", 1, 15),
+            ("intercom_motion_clip_duration", 15, 60),
+        ):
+            config = selectors[key].config
+            self.assertEqual((config["min"], config["max"], config["step"]), (minimum, maximum, 1))
+
+        with patch.object(config_flow, "LoxoneBridge", return_value=_connected_bridge(use_tls=True)):
+            result = await flow.async_step_init({"intercom_language": "pl"})
+        self.assertEqual({key: result["data"][key] for key in saved}, saved)
 
     async def test_options_keep_existing_password_overrides_when_blank(self) -> None:
         config_entry = types.SimpleNamespace(

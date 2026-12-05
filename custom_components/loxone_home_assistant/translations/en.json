@@ -24,6 +24,9 @@
       "intercom_proximity": {
         "name": "Proximity"
       },
+      "intercom_motion": {
+        "name": "Motion"
+      },
       "intercom_call": {
         "name": "Call"
       },
@@ -74,6 +77,15 @@
       }
     }
   },
+  "selector": {
+    "intercom_motion_sensitivity": {
+      "options": {
+        "low": "Low",
+        "normal": "Normal",
+        "high": "High"
+      }
+    }
+  },
   "config": {
     "step": {
       "user": {
@@ -85,15 +97,16 @@
       },
       "finish": {
         "title": "Additional setup options",
-        "description": "Choose which Loxone lighting controls and entity pictures appear in Home Assistant.",
         "data": {
           "enable_light_mood_select": "Expose LightController mood selector",
           "expose_controller_child_lights": "Expose individual lights inside LightController",
-          "use_loxone_icons": "Use Loxone icons as entity pictures"
+          "use_loxone_icons": "Use Loxone icons as entity pictures",
+          "intercom_motion_recording": "Intercom motion recording"
         },
         "data_description": {
           "enable_light_mood_select": "Adds a separate select entity for scenes and moods. It does not expose the individual child lights from a LightController.",
-          "expose_controller_child_lights": "Warning: disabling this option removes those entities from Home Assistant (they may disappear from dashboards and automations)."
+          "expose_controller_child_lights": "Warning: disabling this option removes those entities from Home Assistant (they may disappear from dashboards and automations).",
+          "intercom_motion_recording": "Home Assistant analyzes the Intercom video in the background and saves motion clips without audio to Media."
         }
       },
       "auto": {
@@ -156,12 +169,17 @@
           "enable_light_mood_select": "Expose LightController mood selector",
           "expose_controller_child_lights": "Expose individual lights inside LightController",
           "use_loxone_icons": "Use Loxone icons as entity pictures",
-          "intercom_language": "Intercom language"
+          "intercom_language": "Intercom language",
+          "intercom_motion_recording": "Intercom motion recording",
+          "intercom_motion_sensitivity": "Motion sensitivity",
+          "intercom_motion_hold": "Record after motion stops",
+          "intercom_motion_clip_duration": "Maximum clip length"
         },
         "data_description": {
           "enable_light_mood_select": "Adds a separate select entity for scenes and moods. It does not expose the individual child lights from a LightController.",
           "expose_controller_child_lights": "Warning: disabling this option removes those entities from Home Assistant (they may disappear from dashboards and automations).",
-          "intercom_language": "Select the language for Intercom entity names and the photo gallery. Home Assistant follows its own language settings by default."
+          "intercom_language": "Select the language for Intercom entity names and the photo gallery. Home Assistant follows its own language settings by default.",
+          "intercom_motion_recording": "Requires an Intercom Gen 2 and a local HTTPS connection to the Miniserver. Video is analyzed in the background and motion clips without audio are saved to Media."
         }
       }
     }

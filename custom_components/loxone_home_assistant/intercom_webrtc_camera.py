@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from importlib import import_module
 import logging
 from time import monotonic
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.camera import Camera, CameraEntityCapabilities, CameraEntityFeature
 from homeassistant.components.camera.webrtc import WebRTCAnswer, WebRTCError
@@ -18,6 +18,9 @@ from homeassistant.requirements import async_process_requirements
 from .const import DOMAIN
 from .entity import LoxoneEntity
 from .intercom_peer import IntercomPeer, IntercomPeerError, async_intercom_snapshot
+
+if TYPE_CHECKING:
+    from .intercom_motion import IntercomMotionMonitor
 
 _LOGGER = logging.getLogger(__name__)
 _MEDIA_REQUIREMENT = "aiortc==1.16.0"
@@ -67,6 +70,8 @@ def _import_rtc():
 class IntercomSnapshots:
     """Throttled still-image capture shared by the preview and live camera."""
 
+    video_source = None
+
     def __init__(self, loader: IntercomRtcLoader, bridge, device_uuid: str) -> None:
         self.loader = loader
         self.bridge = bridge
@@ -94,6 +99,7 @@ class _ClientSession:
 
     connection: Any = None
     intercom: IntercomPeer | None = None
+    shared_video: Any = None
     discarded_media: Any = None
     negotiation: asyncio.Task | None = None
     disconnect_watch: asyncio.Task | None = None
@@ -109,7 +115,9 @@ class LoxoneIntercomWebRTCCamera(LoxoneEntity, Camera):
     _attr_supported_features = CameraEntityFeature.STREAM
     _attr_camera_entity_capabilities = CameraEntityCapabilities(two_way_audio=True)
 
-    def __init__(self, bridge, control, snapshots: IntercomSnapshots) -> None:
+    def __init__(
+        self, bridge, control, snapshots: IntercomSnapshots | IntercomMotionMonitor
+    ) -> None:
         Camera.__init__(self)
         LoxoneEntity.__init__(self, bridge, control, "Live")
         self._set_intercom_entity_name("camera", "intercom_live")
@@ -146,7 +154,6 @@ class LoxoneIntercomWebRTCCamera(LoxoneEntity, Camera):
                 connection = session.connection = rtc.RTCPeerConnection(
                     rtc.RTCConfiguration(iceServers=[])
                 )
-                relay = media.MediaRelay()
                 microphone = None
 
                 @connection.on("track")
@@ -174,9 +181,31 @@ class LoxoneIntercomWebRTCCamera(LoxoneEntity, Camera):
                     if transceiver.mid in receive_mids:
                         receivers.setdefault(transceiver.kind, transceiver)
 
+                session.remote_description_set = True
+                for candidate in session.candidates:
+                    await _async_add_candidate(session, candidate)
+                session.candidates.clear()
+
+                stage = "opening Intercom video"
+                shared_source = (
+                    self._snapshots.video_source
+                    if microphone is None and "video" in receivers
+                    else None
+                )
+                if shared_source is None:
+                    relay = media.MediaRelay()
+                    intercom = session.intercom = await IntercomPeer.async_connect(
+                        self.bridge, self._snapshots.device_uuid
+                    )
+                else:
+                    intercom, relay = shared_source
+
                 async def route_to_client(track):
                     if (transceiver := receivers.get(track.kind)) is not None:
-                        transceiver.sender.replaceTrack(relay.subscribe(track, buffered=False))
+                        outgoing = relay.subscribe(track, buffered=False)
+                        if shared_source is not None:
+                            session.shared_video = outgoing
+                        transceiver.sender.replaceTrack(outgoing)
                         transceiver.direction = "sendrecv"
                         return
                     # Companion microphone sessions may offer audio without video.
@@ -186,15 +215,6 @@ class LoxoneIntercomWebRTCCamera(LoxoneEntity, Camera):
                     session.discarded_media.addTrack(track)
                     await session.discarded_media.start()
 
-                session.remote_description_set = True
-                for candidate in session.candidates:
-                    await _async_add_candidate(session, candidate)
-                session.candidates.clear()
-
-                stage = "opening Intercom video"
-                intercom = session.intercom = await IntercomPeer.async_connect(
-                    self.bridge, self._snapshots.device_uuid
-                )
                 await route_to_client(intercom.video_track)
                 if microphone is not None:
                     stage = "opening Intercom audio"
@@ -283,3 +303,5 @@ async def _async_close_session(session: _ClientSession) -> None:
     if session.discarded_media is not None:
         resources.append(session.discarded_media.stop())
     await asyncio.gather(*resources, return_exceptions=True)
+    if session.shared_video is not None:
+        session.shared_video.stop()

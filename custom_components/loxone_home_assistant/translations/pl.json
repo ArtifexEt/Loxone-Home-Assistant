@@ -24,6 +24,9 @@
       "intercom_proximity": {
         "name": "Wykrycie zbliżenia"
       },
+      "intercom_motion": {
+        "name": "Ruch"
+      },
       "intercom_call": {
         "name": "Połączenie"
       },
@@ -74,6 +77,15 @@
       }
     }
   },
+  "selector": {
+    "intercom_motion_sensitivity": {
+      "options": {
+        "low": "Niska",
+        "normal": "Normalna",
+        "high": "Wysoka"
+      }
+    }
+  },
   "config": {
     "step": {
       "user": {
@@ -85,15 +97,16 @@
       },
       "finish": {
         "title": "Dodatkowe opcje instalacji",
-        "description": "Wybierz, które elementy sterowania oświetleniem i obrazy encji pojawią się w Home Assistant.",
         "data": {
           "enable_light_mood_select": "Wystaw selektor nastroju LightController",
           "expose_controller_child_lights": "Wystaw indywidualne światła w LightController",
-          "use_loxone_icons": "Używaj ikon Loxone jako obrazków encji"
+          "use_loxone_icons": "Używaj ikon Loxone jako obrazków encji",
+          "intercom_motion_recording": "Nagrywanie po wykryciu ruchu przy domofonie"
         },
         "data_description": {
           "enable_light_mood_select": "Dodaje osobną encję typu select dla scen i nastrojów. Nie wystawia indywidualnych świateł z LightController.",
-          "expose_controller_child_lights": "Ostrzeżenie: wyłączenie tej opcji usuwa te encje z Home Assistant (mogą zniknąć z dashboardów i automatyzacji)."
+          "expose_controller_child_lights": "Ostrzeżenie: wyłączenie tej opcji usuwa te encje z Home Assistant (mogą zniknąć z dashboardów i automatyzacji).",
+          "intercom_motion_recording": "Home Assistant analizuje obraz domofonu w tle i zapisuje klipy z ruchem bez dźwięku w sekcji Media."
         }
       },
       "auto": {
@@ -156,12 +169,17 @@
           "enable_light_mood_select": "Wystaw selektor nastroju LightController",
           "expose_controller_child_lights": "Wystaw indywidualne światła w LightController",
           "use_loxone_icons": "Używaj ikon Loxone jako obrazków encji",
-          "intercom_language": "Język domofonu"
+          "intercom_language": "Język domofonu",
+          "intercom_motion_recording": "Nagrywanie po wykryciu ruchu przy domofonie",
+          "intercom_motion_sensitivity": "Czułość wykrywania ruchu",
+          "intercom_motion_hold": "Czas nagrywania po ustaniu ruchu",
+          "intercom_motion_clip_duration": "Maksymalna długość klipu"
         },
         "data_description": {
           "enable_light_mood_select": "Dodaje osobną encję typu select dla scen i nastrojów. Nie wystawia indywidualnych świateł z LightController.",
           "expose_controller_child_lights": "Ostrzeżenie: wyłączenie tej opcji usuwa te encje z Home Assistant (mogą zniknąć z dashboardów i automatyzacji).",
-          "intercom_language": "Wybierz język nazw encji domofonu i galerii zdjęć. Domyślnie obowiązują ustawienia języka Home Assistant."
+          "intercom_language": "Wybierz język nazw encji domofonu i galerii zdjęć. Domyślnie obowiązują ustawienia języka Home Assistant.",
+          "intercom_motion_recording": "Wymaga domofonu Intercom Gen 2 i lokalnego połączenia HTTPS z Miniserverem. Obraz jest analizowany w tle, a klipy bez dźwięku trafiają do sekcji Media."
         }
       }
     }
