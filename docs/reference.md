@@ -158,6 +158,27 @@ The gallery requires Home Assistant read access to the selected camera. The [das
 
 For a compatible HTTP stream, use a Home Assistant Picture Entity card with `camera_view: live` and the **Video** or **Photo preview** camera entity. TLS-capable Miniservers can use the configured Loxone credentials for Miniserver media. Miniserver media requests on Gen 1 use anonymous access. Direct video endpoints can use their own credentials, set under the integration's **Configure** options.
 
+### Motion recording
+
+Enable **Intercom motion recording** on the final setup screen when a compatible Intercom is detected. You can also enable it later under **Settings → Devices & Services → Loxone → Configure**. The option is off by default and applies to locally paired Intercom Gen 2 devices on that Miniserver. It requires Home Assistant **2026.11 or later**, a local HTTPS connection to the Miniserver and a writable [Home Assistant media directory](https://www.home-assistant.io/more-info/local-media/setup-media/).
+
+Use **Configure** to adjust how the module detects movement and records clips.
+
+| Setting | Default | Behavior |
+| --- | --- | --- |
+| Motion sensitivity | Normal | Use High to detect changes in a smaller part of the image. Use Low for larger changes only. |
+| Record after motion stops | 5 seconds | Keep recording for 1–15 seconds after the last detected movement. |
+| Maximum clip length | 30 seconds | Start another clip after 15–60 seconds if motion continues. |
+
+Home Assistant watches for changes in the image while the dashboard is closed. Each supported Intercom exposes a **Motion** binary sensor for dashboards and automations. To show it on an existing dashboard, add a Tile card and replace the example ID with the **Motion** entity from your Intercom device.
+
+```yaml
+type: tile
+entity: binary_sensor.example_intercom_motion
+```
+
+Play completed H.264 MP4 clips under **Media → My media → loxone_intercom** in the folder for the Miniserver entry and Intercom. Clips contain video without audio at up to 720p and 16 frames per second, depending on the camera stream. While the option is enabled, the archive retains up to seven days, 100 clips or 1 GiB per Intercom. Turning the option off stops recording. Existing clips stay in the media directory.
+
 ## Audio and announcements
 
 Audio controls depend on the model, firmware and integration release. Check the release notes for the features in your installed version.

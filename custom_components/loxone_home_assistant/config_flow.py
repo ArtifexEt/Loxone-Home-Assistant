@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from importlib import import_module
 from typing import Any
 
 import voluptuous as vol
@@ -15,6 +16,13 @@ from homeassistant.const import (
     CONF_VERIFY_SSL,
 )
 from homeassistant.core import callback
+from homeassistant.helpers.selector import (
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+    SelectSelector,
+    SelectSelectorConfig,
+)
 
 from .bridge import (
     DiscoveryResult,
@@ -31,6 +39,10 @@ from .const import (
     CONF_ENABLE_LIGHT_MOOD_SELECT,
     CONF_EXPOSE_CONTROLLER_CHILD_LIGHTS,
     CONF_INTERCOM_LANGUAGE,
+    CONF_INTERCOM_MOTION_CLIP_DURATION,
+    CONF_INTERCOM_MOTION_HOLD,
+    CONF_INTERCOM_MOTION_RECORDING,
+    CONF_INTERCOM_MOTION_SENSITIVITY,
     CONF_INTERCOM_PASSWORD,
     CONF_INTERCOM_USERNAME,
     CONF_LOXAPP_VERSION,
@@ -43,6 +55,7 @@ from .const import (
     CONF_USE_TLS,
     DEFAULT_ENABLE_LIGHT_MOOD_SELECT,
     DEFAULT_EXPOSE_CONTROLLER_CHILD_LIGHTS,
+    DEFAULT_INTERCOM_MOTION_RECORDING,
     DEFAULT_PORT,
     DEFAULT_SCAN_TIMEOUT,
     DEFAULT_USE_LOXONE_ICONS,
@@ -50,8 +63,11 @@ from .const import (
     DOMAIN,
     INTEGRATION_TITLE,
     INTERCOM_LANGUAGES,
+    INTERCOM_MOTION_CLIP_DURATION_RANGE,
+    INTERCOM_MOTION_HOLD_RANGE,
+    INTERCOM_MOTION_SENSITIVITIES,
 )
-from .options import option_enabled
+from .options import IntercomMotionOptions, option_enabled
 from .versioning import MIN_SUPPORTED_VERSION_TEXT
 
 _LOGGER = logging.getLogger(__name__)
@@ -72,6 +88,7 @@ class LoxoneCommunityConfigFlow(ConfigFlow, domain=DOMAIN):
         self._devices: list[DiscoveryResult] = []
         self._pending_entry_data: dict[str, Any] | None = None
         self._pending_entry_title: str | None = None
+        self._supports_intercom_motion_recording = False
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -91,6 +108,11 @@ class LoxoneCommunityConfigFlow(ConfigFlow, domain=DOMAIN):
 
         title, self._pending_entry_title = self._pending_entry_title, None
         data, self._pending_entry_data = self._pending_entry_data, None
+        options = {}
+        if self._supports_intercom_motion_recording:
+            options[CONF_INTERCOM_MOTION_RECORDING] = option_enabled(
+                user_input.get(CONF_INTERCOM_MOTION_RECORDING), DEFAULT_INTERCOM_MOTION_RECORDING
+            )
         return self.async_create_entry(
             title=title,
             data={
@@ -100,6 +122,7 @@ class LoxoneCommunityConfigFlow(ConfigFlow, domain=DOMAIN):
                     for key, default in _ENTITY_OPTION_DEFAULTS.items()
                 },
             },
+            options=options,
         )
 
     async def async_step_auto(
@@ -177,14 +200,19 @@ class LoxoneCommunityConfigFlow(ConfigFlow, domain=DOMAIN):
         return self._async_show_manual_form(errors=errors)
 
     def _async_show_setup_form(self) -> ConfigFlowResult:
+        fields = {
+            vol.Required(key, default=default): bool
+            for key, default in _ENTITY_OPTION_DEFAULTS.items()
+        }
+        if self._pending_entry_data is not None and self._supports_intercom_motion_recording:
+            fields[
+                vol.Optional(
+                    CONF_INTERCOM_MOTION_RECORDING, default=DEFAULT_INTERCOM_MOTION_RECORDING
+                )
+            ] = bool
         return self.async_show_form(
             step_id="finish",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(key, default=default): bool
-                    for key, default in _ENTITY_OPTION_DEFAULTS.items()
-                }
-            ),
+            data_schema=vol.Schema(fields),
         )
 
     def _async_show_auto_form(self, *, errors: dict[str, str]) -> ConfigFlowResult:
@@ -226,6 +254,7 @@ class LoxoneCommunityConfigFlow(ConfigFlow, domain=DOMAIN):
     async def _async_finish_setup(
         self, device: DiscoveryResult, *, from_manual: bool
     ) -> ConfigFlowResult:
+        self._supports_intercom_motion_recording = False
         _LOGGER.debug("Loxone flow: validating selected device")
         entry_data = {
             **self._auth_data,
@@ -255,6 +284,7 @@ class LoxoneCommunityConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
         self._pending_entry_title = _normalize_entry_title(info["title"])
+        self._supports_intercom_motion_recording = info.get("supports_intercom_motion_recording", False)
         self._pending_entry_data = {
             **entry_data,
             CONF_CLIENT_UUID: info[CONF_CLIENT_UUID],
@@ -287,6 +317,14 @@ class LoxoneCommunityOptionsFlow(OptionsFlow):
 
         if user_input is not None:
             options = dict(user_input)
+            for key in (
+                CONF_INTERCOM_MOTION_RECORDING,
+                CONF_INTERCOM_MOTION_SENSITIVITY,
+                CONF_INTERCOM_MOTION_HOLD,
+                CONF_INTERCOM_MOTION_CLIP_DURATION,
+            ):
+                if key in entry_options:
+                    options.setdefault(key, entry_options[key])
             # Blank fields keep password overrides from earlier option edits.
             for key in (CONF_PASSWORD, CONF_INTERCOM_PASSWORD):
                 if options.get(key):
@@ -314,6 +352,7 @@ class LoxoneCommunityOptionsFlow(OptionsFlow):
         intercom_username_default = _coerce_text(form_data.get(CONF_INTERCOM_USERNAME), "")
         language = _coerce_text(form_data.get(CONF_INTERCOM_LANGUAGE), "auto")
         language_default = language if language in INTERCOM_LANGUAGES else "auto"
+        motion_options = IntercomMotionOptions.from_options(form_data)
         verify_ssl_default = option_enabled(form_data.get(CONF_VERIFY_SSL), DEFAULT_VERIFY_SSL)
         serial = str(form_data.get(CONF_SERIAL) or "unknown")
         loxapp_version = str(form_data.get(CONF_LOXAPP_VERSION) or "unknown")
@@ -339,6 +378,24 @@ class LoxoneCommunityOptionsFlow(OptionsFlow):
                     vol.Optional(
                         CONF_INTERCOM_LANGUAGE, default=language_default
                     ): vol.In(INTERCOM_LANGUAGES),
+                    vol.Optional(
+                        CONF_INTERCOM_MOTION_RECORDING,
+                        default=motion_options.enabled,
+                    ): bool,
+                    vol.Optional(
+                        CONF_INTERCOM_MOTION_SENSITIVITY, default=motion_options.sensitivity
+                    ): SelectSelector(
+                        SelectSelectorConfig(
+                            options=list(INTERCOM_MOTION_SENSITIVITIES),
+                            translation_key=CONF_INTERCOM_MOTION_SENSITIVITY,
+                        )
+                    ),
+                    vol.Optional(
+                        CONF_INTERCOM_MOTION_HOLD, default=motion_options.hold_seconds
+                    ): _seconds_selector(INTERCOM_MOTION_HOLD_RANGE),
+                    vol.Optional(
+                        CONF_INTERCOM_MOTION_CLIP_DURATION, default=motion_options.clip_duration
+                    ): _seconds_selector(INTERCOM_MOTION_CLIP_DURATION_RANGE),
                     vol.Required(CONF_VERIFY_SSL, default=verify_ssl_default): bool,
                     **{
                         vol.Required(
@@ -365,8 +422,21 @@ async def _async_validate_input(hass, data: dict[str, Any]) -> dict[str, Any]:
         _LOGGER.debug("Loxone flow: bridge initialize start")
         await bridge.async_initialize(probe_legacy=True)
         _LOGGER.debug("Loxone flow: bridge initialize done")
+        supports_motion = False
+        if (
+            bridge.use_tls
+            and (controls := getattr(bridge, "controls", ()))
+            and hass.config.media_dirs
+        ):
+            camera = await hass.async_add_import_executor_job(
+                import_module, f"{__package__}.camera"
+            )
+            supports_motion = camera.intercom_webrtc_available(bridge) and any(
+                camera.local_intercom_device_uuid(control) is not None for control in controls
+            )
         return {
             "title": bridge.miniserver_name,
+            "supports_intercom_motion_recording": supports_motion,
             CONF_SERIAL: bridge.serial,
             CONF_CLIENT_UUID: bridge.client_uuid,
             CONF_LOXAPP_VERSION: bridge.loxapp_version,
@@ -378,6 +448,15 @@ async def _async_validate_input(hass, data: dict[str, Any]) -> dict[str, Any]:
         }
     finally:
         await bridge.async_shutdown()
+
+
+def _seconds_selector(bounds: tuple[int, int]) -> NumberSelector:
+    minimum, maximum = bounds
+    return NumberSelector(
+        NumberSelectorConfig(
+            min=minimum, max=maximum, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="s"
+        )
+    )
 
 
 def _normalize_entry_title(raw_title: str) -> str:

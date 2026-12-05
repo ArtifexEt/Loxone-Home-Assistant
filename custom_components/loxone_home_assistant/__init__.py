@@ -55,6 +55,11 @@ from .intercom import (
     resolve_intercom_command,
 )
 from .intercom_gallery import async_setup_intercom_gallery
+from .intercom_motion_setup import (
+    async_prepare_intercom_motion,
+    async_start_intercom_motion,
+    async_stop_intercom_motion,
+)
 from .media_player import async_send_audio_tts, build_audio_tts_command
 from .models import LoxoneControl
 from .runtime import bridges_by_entry_id, entry_bridge
@@ -188,6 +193,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             )
         bridge.miniserver_device_id = _async_register_miniserver_device(hass, entry, bridge)
 
+        bridge.intercom_motion = async_prepare_intercom_motion(hass, entry, bridge)
         entry.runtime_data = bridge
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
@@ -198,10 +204,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 unique_id=bridge.serial,
                 data=data,
             )
+        async_start_intercom_motion(hass, entry, bridge)
     except (Exception, asyncio.CancelledError) as err:
         if bridge is not None:
             if getattr(entry, "runtime_data", None) is bridge:
                 del entry.runtime_data
+            await async_stop_intercom_motion(bridge)
             await bridge.async_shutdown()
         if isinstance(err, LoxoneConnectionError):
             raise ConfigEntryNotReady(str(err)) from err
@@ -236,6 +244,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         return False
 
     bridge = entry_bridge(entry)
+    await async_stop_intercom_motion(bridge)
     await bridge.async_shutdown()
     _clear_cached_bridge_icons(hass, bridge.serial)
 

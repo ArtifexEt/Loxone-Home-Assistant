@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import types
 import unittest
+from unittest.mock import Mock
 
 from tests._loader import load_integration_module
 
@@ -236,6 +237,36 @@ class DoorbellBinarySensorTests(unittest.IsolatedAsyncioTestCase):
         }
         self.assertTrue(role_by_key["intercom_proximity"].is_on)
         self.assertTrue(role_by_key["intercom_call"].is_on)
+
+    async def test_video_motion_sensor_subscribes_to_the_configured_monitor(self) -> None:
+        intercom = LoxoneControl(
+            uuid="intercom-uuid", uuid_action="intercom-action", name="Furtka", type="IntercomV2"
+        )
+        bridge = _FakeBridge([intercom], {})
+        unsubscribe = Mock()
+        monitor = types.SimpleNamespace(
+            available=False, is_on=False, async_subscribe=Mock(return_value=unsubscribe)
+        )
+        bridge.intercom_motion = {intercom.uuid_action: monitor}
+        entry = types.SimpleNamespace(runtime_data=bridge)
+        entities = []
+
+        await binary_sensor_module.async_setup_entry(object(), entry, entities.extend)
+
+        motion, = entities
+        self.assertEqual(motion._attr_translation_key, "intercom_motion")
+        self.assertEqual(motion._attr_device_class, "motion")
+        self.assertFalse(motion.available)
+        motion.async_write_ha_state = Mock()
+        motion.async_on_remove = Mock()
+        await motion.async_added_to_hass()
+        motion.async_on_remove.assert_called_once_with(unsubscribe)
+
+        monitor.available = monitor.is_on = True
+        monitor.async_subscribe.call_args.args[0]()
+        motion.async_write_ha_state.assert_called_once()
+        self.assertTrue(motion.available)
+        self.assertTrue(motion.is_on)
 
 
 if __name__ == "__main__":

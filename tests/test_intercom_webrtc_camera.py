@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from tests._loader import load_integration_module
-from tests.test_camera_platform import _install_homeassistant_stubs, LoxoneControl
+from tests.test_camera_platform import _install_homeassistant_stubs, camera_module, LoxoneControl
 
 
 @dataclass
@@ -108,7 +108,7 @@ def _offer_sections(offer):
 
 def _camera(native, rtc, media, sdp):
     loader = SimpleNamespace(async_load=AsyncMock(return_value=(rtc, media, sdp)))
-    snapshots = SimpleNamespace(loader=loader, device_uuid="device")
+    snapshots = SimpleNamespace(loader=loader, device_uuid="device", video_source=None)
     control = LoxoneControl(uuid="control", uuid_action="control", name="Doorbell", type="IntercomV2")
     bridge = SimpleNamespace(serial="miniserver", available=True)
     camera = native.LoxoneIntercomWebRTCCamera(bridge, control, snapshots)
@@ -120,6 +120,35 @@ def _camera(native, rtc, media, sdp):
 
 
 class WebRTCCameraTests(unittest.IsolatedAsyncioTestCase):
+    async def test_setup_shares_motion_monitor_between_preview_and_live_camera(self):
+        native = _load_native_camera_module()
+        control = LoxoneControl(
+            uuid="control", uuid_action="control", name="Doorbell", type="IntercomV2",
+            details={"deviceUuid": "device"},
+        )
+        monitor = SimpleNamespace(loader=object(), async_image=AsyncMock(return_value=b"jpeg"))
+        bridge = SimpleNamespace(
+            serial="miniserver", controls=[control], intercom_motion={control.uuid_action: monitor}
+        )
+        entities = []
+
+        with (
+            patch.dict(sys.modules, {native.__name__: native}),
+            patch.object(camera_module, "CameraEntityCapabilities", SimpleNamespace),
+            patch.object(native, "IntercomRtcLoader") as create_loader,
+        ):
+            await camera_module.async_setup_entry(
+                object(), SimpleNamespace(runtime_data=bridge), entities.extend
+            )
+
+        self.assertEqual(len(entities), 2)
+        live, preview = entities
+        preview._ensure_secured_details_loaded = AsyncMock()
+        self.assertEqual(await live.async_camera_image(), b"jpeg")
+        self.assertEqual(await preview.async_camera_image(), b"jpeg")
+        self.assertEqual(monitor.async_image.await_count, 2)
+        create_loader.assert_not_called()
+
     async def test_routes_only_the_media_offered_by_each_client(self):
         native = _load_native_camera_module()
         client_media = {
@@ -149,6 +178,8 @@ class WebRTCCameraTests(unittest.IsolatedAsyncioTestCase):
                     async_close=AsyncMock(),
                     async_wait_disconnected=asyncio.Event().wait,
                 )
+                if offer != "preview":
+                    camera._snapshots.video_source = (upstream, relay)
                 with patch.object(native.IntercomPeer, "async_connect", AsyncMock(return_value=upstream)):
                     try:
                         await camera.async_handle_async_webrtc_offer(offer, "viewer", output)
@@ -169,6 +200,42 @@ class WebRTCCameraTests(unittest.IsolatedAsyncioTestCase):
                 upstream.async_close.assert_awaited_once()
                 self.assertEqual(blackhole.start.await_count, len(discarded))
                 self.assertEqual(blackhole.stop.await_count, int(bool(discarded)))
+
+    async def test_video_only_viewer_shares_motion_stream_and_owns_only_its_track(self):
+        native = _load_native_camera_module()
+        rtc = SimpleNamespace(
+            RTCPeerConnection=_Peer, RTCConfiguration=SimpleNamespace,
+            RTCSessionDescription=lambda sdp, type: SimpleNamespace(sdp=sdp, type=type),
+        )
+        sdp = SimpleNamespace(
+            SessionDescription=SimpleNamespace(parse=_offer_sections), candidate_from_sdp=Mock()
+        )
+        camera = _camera(native, rtc, SimpleNamespace(), sdp)
+        disconnect = asyncio.Event()
+        monitor_peer = SimpleNamespace(
+            video_track=SimpleNamespace(kind="video"),
+            async_wait_disconnected=disconnect.wait,
+            async_close=AsyncMock(),
+        )
+        client_track = SimpleNamespace(kind="video", stop=Mock())
+        monitor_relay = SimpleNamespace(subscribe=Mock(return_value=client_track))
+        camera._snapshots.video_source = (monitor_peer, monitor_relay)
+        output = asyncio.Queue()
+
+        try:
+            with patch.object(native.IntercomPeer, "async_connect", AsyncMock()) as connect:
+                await camera.async_handle_async_webrtc_offer("preview", "viewer", output.put_nowait)
+            connect.assert_not_awaited()
+            monitor_relay.subscribe.assert_called_once_with(monitor_peer.video_track, buffered=False)
+            self.assertEqual(output.get_nowait(), _Answer("answer"))
+            self.assertEqual(camera._sessions["viewer"].connection.tracks, [client_track])
+            disconnect.set()
+            self.assertIsInstance(await asyncio.wait_for(output.get(), timeout=1), _Error)
+        finally:
+            await camera.async_will_remove_from_hass()
+
+        client_track.stop.assert_called_once()
+        monitor_peer.async_close.assert_not_awaited()
 
     async def test_relays_media_for_browser_and_companion_offers(self):
         try:

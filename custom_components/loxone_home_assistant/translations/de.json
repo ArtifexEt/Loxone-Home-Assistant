@@ -24,6 +24,9 @@
       "intercom_proximity": {
         "name": "Annäherung"
       },
+      "intercom_motion": {
+        "name": "Bewegung"
+      },
       "intercom_call": {
         "name": "Anruf"
       },
@@ -74,6 +77,15 @@
       }
     }
   },
+  "selector": {
+    "intercom_motion_sensitivity": {
+      "options": {
+        "low": "Niedrig",
+        "normal": "Normal",
+        "high": "Hoch"
+      }
+    }
+  },
   "config": {
     "step": {
       "user": {
@@ -85,15 +97,16 @@
       },
       "finish": {
         "title": "Zusätzliche Einrichtungsoptionen",
-        "description": "Lege fest, welche Loxone-Lichtsteuerungen und Entitätsbilder in Home Assistant angezeigt werden.",
         "data": {
           "enable_light_mood_select": "Stimmungsauswahl des LightController bereitstellen",
           "expose_controller_child_lights": "Einzelne Lichter im LightController bereitstellen",
-          "use_loxone_icons": "Loxone-Symbole als Entitätsbilder verwenden"
+          "use_loxone_icons": "Loxone-Symbole als Entitätsbilder verwenden",
+          "intercom_motion_recording": "Bewegungsaufzeichnung der Türsprechanlage"
         },
         "data_description": {
           "enable_light_mood_select": "Fügt eine separate Select-Entität für Szenen und Stimmungen hinzu. Einzelne Kind-Lichter eines LightController werden dadurch nicht bereitgestellt.",
-          "expose_controller_child_lights": "Warnung: Das Deaktivieren dieser Option entfernt diese Entitäten aus Home Assistant (sie können aus Dashboards und Automatisierungen verschwinden)."
+          "expose_controller_child_lights": "Warnung: Das Deaktivieren dieser Option entfernt diese Entitäten aus Home Assistant (sie können aus Dashboards und Automatisierungen verschwinden).",
+          "intercom_motion_recording": "Home Assistant analysiert das Kamerabild im Hintergrund und speichert Bewegungsclips ohne Ton unter Medien."
         }
       },
       "auto": {
@@ -156,12 +169,17 @@
           "enable_light_mood_select": "Stimmungsauswahl des LightController bereitstellen",
           "expose_controller_child_lights": "Einzelne Lichter im LightController bereitstellen",
           "use_loxone_icons": "Loxone-Symbole als Entitätsbilder verwenden",
-          "intercom_language": "Sprache der Türsprechanlage"
+          "intercom_language": "Sprache der Türsprechanlage",
+          "intercom_motion_recording": "Bewegungsaufzeichnung der Türsprechanlage",
+          "intercom_motion_sensitivity": "Empfindlichkeit der Bewegungserkennung",
+          "intercom_motion_hold": "Aufnahme nach Bewegungsende",
+          "intercom_motion_clip_duration": "Maximale Cliplänge"
         },
         "data_description": {
           "enable_light_mood_select": "Fügt eine separate Select-Entität für Szenen und Stimmungen hinzu. Einzelne Kind-Lichter eines LightController werden dadurch nicht bereitgestellt.",
           "expose_controller_child_lights": "Warnung: Das Deaktivieren dieser Option entfernt diese Entitäten aus Home Assistant (sie können aus Dashboards und Automatisierungen verschwinden).",
-          "intercom_language": "Wähle die Sprache für Entitätsnamen der Türsprechanlage und die Fotogalerie. Standardmäßig gelten die Spracheinstellungen von Home Assistant."
+          "intercom_language": "Wähle die Sprache für Entitätsnamen der Türsprechanlage und die Fotogalerie. Standardmäßig gelten die Spracheinstellungen von Home Assistant.",
+          "intercom_motion_recording": "Setzt eine Intercom Gen 2 und eine lokale HTTPS-Verbindung zum Miniserver voraus. Das Videobild wird im Hintergrund analysiert. Clips ohne Ton werden unter Medien abgelegt."
         }
       }
     }
