@@ -7,6 +7,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from fractions import Fraction
 from importlib import import_module
+from statistics import median
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -24,6 +25,9 @@ _RECORDING_FRAME_RATE = 16
 _MOTION_WIDTH = 96
 _MOTION_HEIGHT = 54
 _MIN_PIXEL_CHANGE = 24
+_MIN_EXPOSURE_CHANGE = 8
+_LUMA_BAND_WIDTH = 16
+_MIN_LUMA_BAND_SAMPLES = 16
 _CHANGED_AREA = {"low": 0.06, "normal": 0.03, "high": 0.015}
 _TIMESTAMP_BASE = Fraction(1, 1000)
 _RECORDING_RETRY_DELAY = 30
@@ -339,7 +343,35 @@ def _grayscale(frame) -> bytes:
 
 def _scene_changed(previous: bytes, current: bytes, min_changed_pixels: int) -> bool:
     differences = [new - old for old, new in zip(previous, current, strict=True)]
-    # Ignore uniform brightness shifts from exposure changes or a light turning on.
-    brightness_change = sum(differences) / len(differences)
-    changed = sum(abs(change - brightness_change) >= _MIN_PIXEL_CHANGE for change in differences)
-    return changed >= min_changed_pixels
+    brightness_change = median(differences)
+    offsets = [brightness_change] * (256 // _LUMA_BAND_WIDTH)
+    # Fit separate offsets for shadows and highlights only when most of the image
+    # changes. This keeps small moving objects from being used to estimate exposure.
+    if sum(abs(change) >= _MIN_EXPOSURE_CHANGE for change in differences) * 2 >= len(differences):
+        bands = [[] for _ in offsets]
+        for luma, change in zip(previous, differences, strict=True):
+            bands[luma // _LUMA_BAND_WIDTH].append(change)
+        for index, band in enumerate(bands):
+            if len(band) >= _MIN_LUMA_BAND_SAMPLES:
+                offsets[index] = median(band)
+    changed = [
+        abs(change - offsets[luma // _LUMA_BAND_WIDTH]) >= _MIN_PIXEL_CHANGE
+        for luma, change in zip(previous, differences, strict=True)
+    ]
+
+    # Isolated pixels can flicker in low light. Only count changes with a direct neighbor.
+    area = 0
+    for index, pixel_changed in enumerate(changed):
+        if not pixel_changed:
+            continue
+        column = index % _MOTION_WIDTH
+        if (
+            (column > 0 and changed[index - 1])
+            or (column < _MOTION_WIDTH - 1 and changed[index + 1])
+            or (index >= _MOTION_WIDTH and changed[index - _MOTION_WIDTH])
+            or (index + _MOTION_WIDTH < len(changed) and changed[index + _MOTION_WIDTH])
+        ):
+            area += 1
+            if area >= min_changed_pixels:
+                return True
+    return False
