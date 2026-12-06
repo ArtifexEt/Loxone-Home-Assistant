@@ -19,6 +19,8 @@ except ImportError:
 
 motion = load_integration_module("custom_components.loxone_home_assistant.intercom_motion")
 
+_EXPOSURE_LEVELS = ((18, 52, 105, 172), (43, 92, 175, 245), (70, 137, 231, 254))
+
 
 class MotionDetectionTests(unittest.TestCase):
     def test_detects_local_changes_and_ignores_uniform_brightness(self) -> None:
@@ -31,6 +33,31 @@ class MotionDetectionTests(unittest.TestCase):
         self.assertFalse(motion._scene_changed(initial, brighter, 156))
         self.assertFalse(motion._scene_changed(initial, tiny_change, 156))
         self.assertTrue(motion._scene_changed(brighter, moving_patch, 156))
+
+    def test_ignores_exposure_and_contrast_changes_in_a_stationary_scene(self) -> None:
+        previous, brighter, brightest = map(_textured_luma, _EXPOSURE_LEVELS)
+
+        self.assertFalse(motion._scene_changed(previous, brighter, 156))
+        self.assertFalse(motion._scene_changed(brighter, brightest, 156))
+        self.assertFalse(motion._scene_changed(brightest, brighter, 156))
+
+    def test_detects_a_coherent_patch_during_an_exposure_change(self) -> None:
+        previous = _textured_luma(_EXPOSURE_LEVELS[0])
+        current = bytearray(_textured_luma(_EXPOSURE_LEVELS[1]))
+        for row in range(24, 38):
+            start = row * motion._MOTION_WIDTH + 27
+            current[start : start + 14] = bytes([7]) * 14
+
+        self.assertTrue(motion._scene_changed(previous, bytes(current), 156))
+
+    def test_ignores_isolated_bright_pixels_at_high_sensitivity(self) -> None:
+        previous = bytes([70]) * (motion._MOTION_WIDTH * motion._MOTION_HEIGHT)
+        current = bytearray(previous)
+        for row in range(3, motion._MOTION_HEIGHT, 6):
+            for column in range(4, motion._MOTION_WIDTH, 8):
+                current[row * motion._MOTION_WIDTH + column] = 245
+
+        self.assertFalse(motion._scene_changed(previous, bytes(current), 78))
 
 
 class MotionMonitorTests(unittest.IsolatedAsyncioTestCase):
@@ -116,6 +143,17 @@ class MotionRecordingTests(unittest.TestCase):
         self.assertAlmostEqual(frames[-1].time, 1.5)
         self.assertEqual(moved.pts, 90000)
         self.assertEqual(moved.time_base, Fraction(1, 90000))
+
+    def test_two_exposure_steps_do_not_start_a_recording(self) -> None:
+        frames = [_frame(luma_pixels=_textured_luma(levels)) for levels in _EXPOSURE_LEVELS]
+        states = [
+            self.capture.process(frame, now)[0]
+            for frame, now in zip(frames, (1, 1.125, 1.25), strict=True)
+        ]
+        self.capture.finish()
+
+        self.assertEqual(states, [False, False, False])
+        self.assertEqual(list(self.clips_dir.glob("*.mp4")), [])
 
     def test_stream_end_and_duration_limit_publish_the_current_clip(self) -> None:
         still, left, right = _frame(), _frame(patch=0), _frame(patch=40)
@@ -216,10 +254,23 @@ def _motion_options(sensitivity: str = "normal", hold_seconds: int = 5, clip_dur
     return SimpleNamespace(sensitivity=sensitivity, hold_seconds=hold_seconds, clip_duration=clip_duration)
 
 
-def _frame(patch: int | None = None, patch_size: int = 24):
+def _textured_luma(levels: tuple[int, ...]) -> bytes:
+    return bytes(
+        levels[(column // 12 + row // 9) % len(levels)]
+        for row in range(motion._MOTION_HEIGHT)
+        for column in range(motion._MOTION_WIDTH)
+    )
+
+
+def _frame(patch: int | None = None, patch_size: int = 24, *, luma_pixels: bytes | None = None):
     frame = av.VideoFrame(96, 54, "yuv420p")
     luma = frame.planes[0]
     data = bytearray([90]) * luma.buffer_size
+    if luma_pixels is not None:
+        for row in range(frame.height):
+            source = row * frame.width
+            target = row * luma.line_size
+            data[target : target + frame.width] = luma_pixels[source : source + frame.width]
     if patch is not None:
         for row in range(patch_size):
             start = row * luma.line_size + patch
