@@ -28,12 +28,12 @@
 
 [![Demo Home Assistant dashboard showing Loxone lighting, blinds, climate, audio and power readings](docs/screenshots/dashboard.webp)](docs/screenshots/dashboard.webp)
 
-*Both screenshots come from a demo Home Assistant installation with a simulated Miniserver and fictional data.*
+*Screenshots show demo Home Assistant installations with fictional data.*
 
 | In your home | In Home Assistant |
 | --- | --- |
 | **Lighting and comfort** | Adjust lights and moods, move blinds and windows, and set the temperature or ventilation profile. |
-| **Entrance** | View the Intercom, react to the doorbell or access events, and see the burglar alarm state. |
+| **Entrance** | Watch live Intercom video or motion clips, react to doorbell or access events, and see the burglar alarm state. |
 | **Audio** | Control playback and volume, browse available sources, and speak a message in a selected Loxone audio zone. |
 | **Energy and activity** | Read meter, solar, presence and device status values for dashboards and automations. |
 
@@ -65,8 +65,15 @@ A locally paired Intercom Gen 2 can expose a **Live** camera with two-way audio 
 
 - **Live video and talk.** Use Home Assistant **2026.11 or later** with a locally paired Intercom Gen 2 and an HTTPS Miniserver connection. Enable **Two-way audio** in Home Assistant Labs and open Home Assistant over HTTPS to use the microphone in a browser. [Home Assistant camera guide](https://www.home-assistant.io/integrations/camera/#talking-through-a-camera)
 - **Doorbell photos.** Choose **Visit** on the Intercom device to open its history gallery. Use **History photo** to select a snapshot for the **Photo preview** camera. [Intercom media and permissions](docs/reference.md#intercom-media)
-- **Motion clips.** Choose **Intercom motion recording** during setup or in the integration options. The module adds a **Motion** sensor and saves silent video clips to Home Assistant's local media. [Settings and retention](docs/reference.md#motion-recording)
 - **Dashboard.** Replace the example entity IDs with your own and register the gallery module to use the history view. [Example dashboard](examples/intercom-dashboard.yaml) · [Gallery setup](docs/reference.md#photo-history-and-dashboard)
+
+### Record motion clips
+
+The optional **Intercom motion recording** module detects movement in the Intercom Gen 2 video feed and saves silent MP4 clips to Home Assistant, even with the dashboard closed.
+
+On Home Assistant **2026.11 or later**, enable it during setup or under **Settings → Devices & services → Loxone → Configure**. Open saved clips under **Media → My media → loxone_intercom**. Use the **Motion** sensor in your automations. [Requirements, settings, and retention](docs/reference.md#motion-recording)
+
+[![A fictional front-door motion clip open in Home Assistant's local media browser](docs/screenshots/intercom-motion.webp)](docs/screenshots/intercom-motion.webp)
 
 ## Send a spoken announcement
 
