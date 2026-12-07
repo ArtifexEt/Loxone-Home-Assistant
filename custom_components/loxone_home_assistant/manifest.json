@@ -13,7 +13,7 @@
     "custom_components.loxone_home_assistant"
   ],
   "requirements": ["cryptography>=44.0.0"],
-  "version": "0.2.0",
+  "version": "0.2.1",
   "dependencies": [
     "http",
     "network",
